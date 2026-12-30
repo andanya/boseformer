@@ -406,8 +406,11 @@ def make_ewald_1r3_potential(
         pos = positions.reshape(n_elec, 2)
         # Minimum-image pair displacements under the (possibly non-orthogonal) cell.
         d = pos[:, None, :] - pos[None, :, :]  # (N, N, 2)
-        frac = jnp.einsum("ij,nmj->nmi", A_inv_j, d)
-        d = jnp.einsum("ij,nmj->nmi", A_j, frac - jnp.round(frac))
+        # Full float32 precision: at the default precision these 2x2 lattice
+        # contractions run as TF32 GEMMs on Ampere+ GPUs and bias the potential.
+        hi = jax.lax.Precision.HIGHEST
+        frac = jnp.einsum("ij,nmj->nmi", A_inv_j, d, precision=hi)
+        d = jnp.einsum("ij,nmj->nmi", A_j, frac - jnp.round(frac), precision=hi)
 
         dd = d[:, :, None, :] + Rsh_j[None, None, :, :]  # (N, N, nR, 2)
         eye = jnp.eye(n_elec, dtype=bool)
